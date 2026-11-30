@@ -515,6 +515,94 @@ it.skipIf(process.platform === "win32").each(["docker", "podman"] as const)(
   },
 );
 
+it.skipIf(process.platform === "win32").each(["docker", "podman"] as const)(
+  "%s prepares the default workspace scratch directory for the sandbox user",
+  async (engine) => {
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    if (uid === undefined || gid === undefined) {
+      return;
+    }
+    provision();
+    const workspaceDir = tempDirs.make("sandbox-scratch-workspace-");
+    const openclawDir = path.join(workspaceDir, ".openclaw");
+    fs.mkdirSync(openclawDir, { mode: 0o755 });
+    const cfg = resolveSandboxConfigForAgent(createConfig(engine, false));
+    cfg.workspaceAccess = "rw";
+    cfg.docker.workdir = workspaceDir;
+    cfg.docker.user = `${uid}:${gid}`;
+    const backend = await (
+      engine === "docker" ? createDockerSandboxBackend : createPodmanSandboxBackend
+    )(backendParams({ cfg, workspaceDir, agentWorkspaceDir: workspaceDir }));
+    const scratchDir = path.join(openclawDir, "tmp");
+    let spec: Awaited<ReturnType<SandboxBackendHandle["buildExecSpec"]>> | undefined;
+    try {
+      const scratchStat = fs.statSync(scratchDir);
+      expect(scratchStat.isDirectory()).toBe(true);
+      expect(scratchStat.uid).toBe(uid);
+      expect(scratchStat.gid).toBe(gid);
+      expect(scratchStat.mode & 0o777).toBe(0o700);
+
+      // A root-owned `.openclaw` is not writable by the sandbox user. The prelude
+      // must still use the prepared scratch instead of falling back to /tmp.
+      fs.chmodSync(openclawDir, 0o555);
+      spec = await backend.buildExecSpec({
+        command: 'printf %s "$TMPDIR"',
+        env: {},
+        usePty: false,
+      });
+      const staged = Object.fromEntries(
+        fs
+          .readFileSync(envFile(spec), "utf8")
+          .trimEnd()
+          .split("\n")
+          .map((line) => line.split("=")),
+      );
+      const child = spawnSync("/bin/sh", ["-c", spec.argv.at(-1)!], {
+        env: { PATH: "/usr/bin:/bin", ...staged },
+        encoding: "utf8",
+      });
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(child.stdout).toBe(scratchDir);
+    } finally {
+      fs.chmodSync(openclawDir, 0o755);
+      if (spec) {
+        await finalize(backend, spec.finalizeToken);
+      }
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "keeps an explicit temporary directory override",
+  async () => {
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    if (uid === undefined || gid === undefined) {
+      return;
+    }
+    provision();
+    const workspaceDir = tempDirs.make("sandbox-explicit-tmp-workspace-");
+    fs.mkdirSync(path.join(workspaceDir, ".openclaw"), { mode: 0o755 });
+    const explicitTmp = path.join(workspaceDir, "custom-tmp");
+    const cfg = resolveSandboxConfigForAgent(createConfig());
+    cfg.workspaceAccess = "rw";
+    cfg.docker.workdir = workspaceDir;
+    cfg.docker.user = `${uid}:${gid}`;
+    cfg.docker.env = { TMPDIR: explicitTmp };
+    const backend = await createDockerSandboxBackend(
+      backendParams({ cfg, workspaceDir, agentWorkspaceDir: workspaceDir }),
+    );
+    const spec = await backend.buildExecSpec({ command: "true", env: {}, usePty: false });
+    try {
+      assertStaged(fs.readFileSync(envFile(spec), "utf8"), { TMPDIR: explicitTmp });
+    } finally {
+      await finalize(backend, spec.finalizeToken);
+    }
+  },
+);
+
 it.skipIf(process.platform === "win32").each([
   { workspaceAccess: "rw", requestedPath: undefined },
   { workspaceAccess: "ro", requestedPath: "/requested/tools" },

@@ -51,6 +51,7 @@ import {
 } from "./persistent-exec.types.js";
 import { createSandboxProcessCleanup } from "./process-cleanup.js";
 import type { SandboxRegistryEntry } from "./registry.js";
+import { prepareSandboxScratchDirectory } from "./sandbox-scratch.js";
 
 type ContainerExecFinalizeToken = () => Promise<void>;
 
@@ -136,6 +137,14 @@ async function createContainerSandboxBackend(
           ? "/tmp"
           : path.posix.join(defaultWorkdir, ".openclaw", "tmp");
       const scratchEnv = { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir, ...configuredEnv };
+      await prepareSandboxScratchDirectory({
+        workspaceDir: params.workspaceDir,
+        workdir: defaultWorkdir,
+        workspaceAccess: params.cfg.workspaceAccess,
+        dockerUser: params.cfg.docker.user,
+        binds: params.cfg.docker.binds,
+        assertCurrent,
+      });
       const gitBinDir = params.readOnlyResourceMounts?.some(
         (mount) => mount.containerPath === AGENT_GIT_SANDBOX_BIN,
       )
