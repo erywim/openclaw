@@ -7,7 +7,10 @@ import { fileStore } from "@openclaw/fs-safe/store";
 import { tempWorkspace } from "@openclaw/fs-safe/temp";
 import { MAX_IMAGE_BYTES } from "@openclaw/media-core/constants";
 import { extensionForMime } from "@openclaw/media-core/mime";
-import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
+import {
+  normalizeOptionalLowercaseString,
+  normalizeOptionalString,
+} from "@openclaw/normalization-core/string-coerce";
 import { isAcpRuntimeSpawnAvailable } from "../../acp/runtime/availability.js";
 import type { SourceReplyDeliveryMode } from "../../auto-reply/get-reply-options.types.js";
 import type { ChatType } from "../../channels/chat-type.js";
@@ -46,6 +49,23 @@ const lastCliImageRootSweepMs = new Map<string, number>();
 
 export function isClaudeCliBackendId(providerId: string): boolean {
   return normalizeOptionalLowercaseString(providerId) === "claude-cli";
+}
+
+/**
+ * The model label agents see must be the logical ref the caller selected, not the
+ * CLI backend id that executes it. A session configured as anthropic/<model> must
+ * not advertise claude-cli/<model>: agents copy this label into --model and
+ * sessions_spawn, where the legacy backend-prefixed ref fails modelPolicy.allow.
+ */
+export function resolveCliModelDisplay(
+  run: { provider: string; requesterModel?: { provider: string; model: string } },
+  modelId: string,
+  backend: { modelProvider?: string },
+): string {
+  const provider =
+    run.requesterModel?.provider ?? normalizeOptionalString(backend.modelProvider) ?? run.provider;
+  const model = run.requesterModel?.model ?? modelId;
+  return `${provider}/${model}`;
 }
 
 export function resolveCliRunQueueKey(params: {

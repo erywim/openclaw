@@ -124,7 +124,7 @@ import {
   retainCliPluginExecutionConsumer,
   unsupportedIsolatedCompletionError,
 } from "./execution-target.js";
-import { isClaudeCliBackendId, normalizeCliModel } from "./helpers.js";
+import { isClaudeCliBackendId, normalizeCliModel, resolveCliModelDisplay } from "./helpers.js";
 import { admitCliHistoryAccount } from "./history-boundary.js";
 import { cliBackendLog } from "./log.js";
 import { prepareCliLoopbackBundleMcp } from "./loopback-bundle-mcp.js";
@@ -555,7 +555,7 @@ async function prepareCliRunContextWithinReadFence(
   if (callerToolAuthority.hasReplyOperation) {
     params = { ...params, toolAuthorityFingerprint: questionFingerprint };
   }
-  const modelDisplay = `${params.provider}/${modelId}`;
+  const modelDisplay = resolveCliModelDisplay(params, modelId, backendResolved);
   const isClaudeCli = isClaudeCliBackendId(params.provider);
   // A CLI-native alias (Claude Code's `fable`) sizes context from the model the
   // CLI's own menu resolves it to; OpenClaw keeps no alias table of its own.
